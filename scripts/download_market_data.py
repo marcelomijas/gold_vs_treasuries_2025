@@ -6,7 +6,7 @@ TICKERS = ["SPY", "GLD", "IEF"]
 START_DATE = "2004-12-01"
 END_DATE = "2026-01-01"
 INTERVAL = "1d"
-OUTPUT_DIR = "data\\"
+OUTPUT_DIR = ".\\data\\"
 
 for ticker in TICKERS:
     data = yf.download(
@@ -29,4 +29,4 @@ for ticker in TICKERS:
     output_path = OUTPUT_DIR + f"{ticker.lower()}_{INTERVAL}.csv"
     data.reset_index().to_csv(output_path, index=False)
 
-print(f"Saved individual files to {OUTPUT_DIR.resolve()}")
+print(f"Saved individual files to {OUTPUT_DIR}")
