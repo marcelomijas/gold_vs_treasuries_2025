@@ -1,6 +1,6 @@
 ---
-title: "Gold and Treasuries as Hedges Against Equity Downturns"
-subtitle: "A comparative analysis of safe-haven asset performance (2022 vs. pre-2022)"
+title: "Gold versus Intermediate-Term U.S. Treasuries as Save Havens"
+subtitle: "Tail-Risk and Portfolio Evidence since 2022"
 output: html_document
 date: "2026-07-25"
 ---
@@ -8,16 +8,19 @@ date: "2026-07-25"
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
+
 ## Introduction
 
 This analysis examines whether gold (GLD) and intermediate-term treasuries (IEF) serve as effective hedges against equity market downturns, measured by the S&P 500 (SPY). We investigate whether the hedging relationship has changed in the post-2022 period, a time of rising interest rates and changing market dynamics. Our focus is on whether these assets provide better protection during the worst equity market days, potentially through different mechanisms in different periods.
 
-## Data and Libraries
+
+## Data and libraries
 
 We use daily closing prices for three assets:
 - **SPY**: S&P 500 ETF (equity exposure)
 - **GLD**: Gold ETF (commodity/inflation hedge)
 - **IEF**: 7-10 Year Treasury ETF (fixed income hedge)
+
 ```{r}
 library(readr)
 library(zoo)
@@ -25,7 +28,6 @@ library(sandwich)
 library(dynlm)
 library(lmtest)
 library(car)
-source(file = "../R/NeweyWest87.R")
 ```
 
 ### Loading and Preparing Data
@@ -44,7 +46,8 @@ We convert the price series to zoo objects (an R time series class) and merge th
 spy <- zoo(spy_1d$`Adj Close`, spy_1d$Date)
 gld <- zoo(gld_1d$`Adj Close`, gld_1d$Date)
 ief <- zoo(ief_1d$`Adj Close`, ief_1d$Date)
-data_original <- merge(spy, gld, ief)
+prices <- merge(spy, gld, ief)
+plot(prices)
 ```
 
 ### Calculating Daily Log Returns
@@ -55,7 +58,8 @@ We calculate log returns (continuous compounding) for each asset. Log returns ar
 spy_rlog <- log(spy / lag(spy, -1))
 gld_rlog <- log(gld / lag(gld, -1))
 ief_rlog <- log(ief / lag(ief, -1))
-data_returns <- merge(spy_rlog, gld_rlog, ief_rlog)
+returns <- merge(spy_rlog, gld_rlog, ief_rlog)
+plot(returns)
 ```
 
 ### Identifying the Post-2022 Period
@@ -63,8 +67,9 @@ data_returns <- merge(spy_rlog, gld_rlog, ief_rlog)
 We create a binary indicator to distinguish between the pre-2022 and post-2022 periods. This allows us to test whether the hedge ratios changed after the Federal Reserve began its aggressive rate-hiking campaign:
 
 ```{r}
-post_2022 <- zoo(ifelse(index(data_returns) >= as.Date("2022-01-01"), 1, 0), index(data_returns))
+post_2022 <- zoo(ifelse(index(returns) >= as.Date("2022-01-01"), 1, 0), index(returns))
 ```
+
 
 ## Descriptive Statistics
 
@@ -73,7 +78,7 @@ post_2022 <- zoo(ifelse(index(data_returns) >= as.Date("2022-01-01"), 1, 0), ind
 Below are summary statistics for daily returns (expressed as percentages). This gives us a sense of the central tendency and dispersion of returns for each asset:
 
 ```{r}
-summary(data_returns * 100)
+summary(returns * 100)
 ```
 
 ### Volatility by Asset
@@ -81,7 +86,7 @@ summary(data_returns * 100)
 We measure volatility as the standard deviation of daily returns (in percent). This shows which assets are more stable and which are more prone to large swings:
 
 ```{r}
-var(data_returns * 100) |>
+var(returns * 100) |>
   diag() |>
   sqrt()
 ```
@@ -156,9 +161,20 @@ We estimate a dynamic regression model of gold returns on SPY returns, with inte
 We use Newey-West standard errors to account for potential autocorrelation and heteroskedasticity in high-frequency financial data.
 
 ```{r}
-(model_1 <- dynlm(gld_rlog ~ spy_rlog * post_2022 + spy_q10 * post_2022 + spy_q5 * post_2022 + post_2022))
-coeftest(model_1, vcov = NeweyWest87(model_1, verbose = T))
+model_1 <- dynlm(gld_rlog ~ spy_rlog * post_2022 + spy_q10 * post_2022 + spy_q5 * post_2022 + post_2022)
+summary(model_1)
+coeftest(model_1, vcov = NeweyWest(model_1, verbose = T))
 ```
+
+```{r}
+plot(gld_rlog)
+lines(fitted.values(model_1), col = "red")
+```
+
+```{r}
+plot(resid(model_1))
+```
+
 
 ### Hypothesis Testing
 
@@ -169,7 +185,48 @@ coef(model_1)[c("spy_rlog", "spy_q10")] |> sum()
 
 linearHypothesis(model_1,
   hypothesis.matrix = "spy_rlog + spy_q10",
-  vcov = NeweyWest87
+  vcov = NeweyWest
+)
+```
+
+## Regression Analysis: Treasuries as a Hedge
+
+### Model Specification and Results
+
+We estimate a dynamic regression model of treasuries returns on SPY returns, with interactions to capture how the relationship differs in extreme market conditions and across time periods. The model includes:
+
+- **Main effects**: Normal-day SPY returns pre- and post-2022
+- **Tail interactions**: SPY returns during the worst 10%, 5%, and 1% of days, separately for each period
+- **Period indicator**: Allows the intercept to shift between periods
+
+We use Newey-West standard errors to account for potential autocorrelation and heteroskedasticity in high-frequency financial data.
+
+```{r}
+model_2 <- dynlm(ief_rlog ~ spy_rlog * post_2022 + spy_q10 * post_2022 + spy_q5 * post_2022 + post_2022)
+summary(model_2)
+coeftest(model_2, vcov = NeweyWest(model_2, verbose = T))
+```
+
+```{r}
+plot(gld_rlog)
+lines(fitted.values(model_2), col = "red")
+```
+
+```{r}
+plot(resid(model_2))
+```
+
+
+### Hypothesis Testing
+
+We test whether the combined effect of normal-day SPY losses and tail-day SPY losses significantly affects gold returns. This tests the joint hypothesis that gold provides meaningful protection during market stress:
+
+```{r}
+coef(model_2)[c("spy_rlog", "spy_q10")] |> sum()
+
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog + spy_q10",
+  vcov = NeweyWest
 )
 ```
 
