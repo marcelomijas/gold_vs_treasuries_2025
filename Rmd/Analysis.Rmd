@@ -24,6 +24,7 @@ library(sandwich)
 library(dynlm)
 library(lmtest)
 library(car)
+source(file = "../../R/NeweyWest87.R")
 ```
 
 ```{r include=FALSE}
