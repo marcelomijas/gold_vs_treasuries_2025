@@ -1,7 +1,7 @@
 ---
 title: "Gold versus Intermediate-Term U.S. Treasuries as Save Havens"
 subtitle: "Tail-Risk and Portfolio Evidence since 2022"
-output: html_document
+output: pdf_document
 date: "2026-07-25"
 ---
 
