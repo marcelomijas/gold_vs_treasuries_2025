@@ -24,7 +24,7 @@ library(sandwich)
 library(dynlm)
 library(lmtest)
 library(car)
-source(file = "../../R/NeweyWest87.R")
+source(file = "../R/NeweyWest87.R")
 ```
 
 ```{r include=FALSE}
@@ -103,6 +103,18 @@ model_1 <- dynlm(gld_rlog ~ spy_rlog * post_2022 + spy_q10 * post_2022 + spy_q5 
 summary(model_1)
 coeftest(model_1, vcov = vcovHAC(model_1, kernel = "Bartlett", bw = bwAndrews, prewhite = F, verbose = T))
 ```
+
+
+```{r}
+coeftest(model_1, vcov = vcovHAC(model_1, kernel = "Bartlett", bw = bwAndrews, prewhite = F, verbose = T))
+```
+
+```{r}
+coeftest(model_1, vcov = NeweyWest87(model_1, verbose = T))
+```
+
+
+
 
 ```{r}
 plot(gld_rlog)

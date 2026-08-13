@@ -1,11 +1,18 @@
-# this function is the default Newey & West (1987) covariance matrix estimator, that is
-# with suppression of pre-whitening
+# this function is the default Newey-West (1987) covariance matrix estimator
+# prewhite = FALSE, adjust = FALSE
+# Newey-West (1984) uses floor, while gretl uses ceiling (no lag cut off)
 
-NeweyWest87 <- function(x, lag = NULL, order.by = NULL, adjust = FALSE,
+NeweyWest87 <- function(x, lag = NULL, order.by = NULL,
                         diagnostics = FALSE, sandwich = TRUE, ar.method = "ols",
                         data = list(), verbose = FALSE) {
   if (is.null(lag)) {
-    lag <- ceiling(sandwich::bwNeweyWest(x, kernel = "Bartlett"))
+    lag <- ceiling(sandwich::bwNeweyWest(
+      x,
+      order.by = order.by,
+      kernel = "Bartlett",
+      prewhite = FALSE,
+      data = data
+    ))
   }
   if (verbose) {
     cat(paste(
@@ -13,10 +20,15 @@ NeweyWest87 <- function(x, lag = NULL, order.by = NULL, adjust = FALSE,
       "\n"
     ))
   }
-  sandwich:::NeweyWest(x,
-    lag = lag, order.by = order.by,
-    prewhite = FALSE, adjust = adjust,
-    diagnostics = diagnostics, sandwich = sandwich,
-    ar.method = ar.method, data = data
+  sandwich:::NeweyWest(
+    x,
+    lag = lag,
+    order.by = order.by,
+    prewhite = FALSE,
+    adjust = FALSE,
+    diagnostics = diagnostics,
+    sandwich = sandwich,
+    ar.method = ar.method,
+    data = data
   )
 }
