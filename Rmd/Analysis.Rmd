@@ -229,7 +229,7 @@ model_2 <- dynlm(
 ```
 
 ```{r}
-plot(gld_rlog)
+plot(ief_rlog)
 lines(fitted.values(model_2), col = "red")
 ```
 
