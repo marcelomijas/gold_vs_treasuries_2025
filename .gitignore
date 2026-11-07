@@ -230,3 +230,4 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 .Rprofile
+desktop.ini
