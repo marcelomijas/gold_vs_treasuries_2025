@@ -1,0 +1,327 @@
+---
+title: "Gold versus Intermediate-Term U.S. Treasuries as Save Havens"
+subtitle: "Tail-Risk and Portfolio Evidence since 2022"
+output: pdf_document
+date: "2026-07-25"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Data and libraries
+
+We use daily closing prices for three assets:
+
+- **SPY**: S&P 500 ETF (equity exposure)
+- **GLD**: Gold ETF (commodity/inflation hedge)
+- **IEF**: 7-10 Year Treasury ETF (fixed income hedge)
+
+```{r include=FALSE}
+library(readr)
+library(zoo)
+library(sandwich)
+library(dynlm)
+library(lmtest)
+library(car)
+library(modelsummary)
+source(file = "../R/NeweyWest87.R")
+```
+
+```{r include=FALSE}
+spy_1d <- read_csv("../data/spy_1d.csv")
+gld_1d <- read_csv("../data/gld_1d.csv")
+ief_1d <- read_csv("../data/ief_1d.csv")
+```
+
+```{r}
+spy <- zoo(spy_1d$`Adj Close`, spy_1d$Date)
+gld <- zoo(gld_1d$`Adj Close`, gld_1d$Date)
+ief <- zoo(ief_1d$`Adj Close`, ief_1d$Date)
+prices <- merge(spy, gld, ief)
+plot(prices)
+```
+
+```{r}
+spy_rlog <- log(spy / lag(spy, -1))
+gld_rlog <- log(gld / lag(gld, -1))
+ief_rlog <- log(ief / lag(ief, -1))
+returns <- merge(spy_rlog, gld_rlog, ief_rlog)
+plot(returns)
+```
+
+```{r}
+post_2022 <- zoo(ifelse(index(returns) >= as.Date("2022-01-01"), 1, 0), index(returns))
+```
+
+# Descriptive Statistics
+
+```{r}
+# summary statistics
+summary(returns * 100)
+# standard errors
+var(returns * 100) |>
+  diag() |>
+  sqrt()
+# correlation matrix
+cor(returns)
+```
+
+```{r}
+# quantiles
+quantile(spy_rlog, c(0.1, 0.05, 0.01)) * 100
+# quantiles 2004-2021
+quantile(spy_rlog[coredata(post_2022) == 0],
+  c(0.1, 0.05, 0.01),
+  na.rm = TRUE
+) * 100
+# quantiles 2004-2022
+quantile(spy_rlog[coredata(post_2022) == 1],
+  c(0.1, 0.05, 0.01),
+  na.rm = TRUE
+) * 100
+```
+
+```{r}
+spy_quantiles <- quantile(spy_rlog, c(0.1, 0.05, 0.01), na.rm = TRUE)
+D10 <- zoo(ifelse(spy_rlog <= spy_quantiles[[1]], 1, 0), index(spy_rlog))
+D5 <- zoo(ifelse(spy_rlog <= spy_quantiles[[2]], 1, 0), index(spy_rlog))
+D1 <- zoo(ifelse(spy_rlog <= spy_quantiles[[3]], 1, 0), index(spy_rlog))
+```
+
+```{r}
+# 10 worst SPY days
+worst_spy <- data.frame(
+  date = as.Date(index(spy_rlog)),
+  spy_rlog = as.numeric(coredata(spy_rlog)),
+  gld_rlog = as.numeric(coredata(gld_rlog)),
+  ief_rlog = as.numeric(coredata(ief_rlog))
+)
+worst_spy <- na.omit(worst_spy)
+worst_spy <- worst_spy[order(worst_spy$spy_rlog), ]
+head(worst_spy, 10)
+```
+
+```{r}
+spy_q10 <- D10 * spy_rlog
+spy_q5 <- D5 * spy_rlog
+spy_q1 <- D1 * spy_rlog
+```
+
+# Regression analysis: Gold as a hedge
+
+```{r}
+model_1 <- dynlm(
+  gld_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
+```
+
+```{r}
+plot(gld_rlog)
+lines(fitted.values(model_1), col = "red")
+```
+
+```{r}
+plot(resid(model_1))
+```
+
+```{r}
+model_1r <- dynlm(
+  gld_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+```{r}
+modelsummary(
+  list(model_1, model_1r),
+  statistic = c("({std.error})", "[{p.value}]"),
+  vcov = NeweyWest87,
+  stars = TRUE,
+  output = "markdown",
+  notes = "Standard errors between parentheses, p values between brackets"
+)
+```
+
+```{r}
+Box.test(resid(model_1))
+```
+
+## Slope D10
+
+### 2004-2021
+
+```{r}
+coef(model_1)[c("spy_rlog", "spy_q10")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog + spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+### 2022-2025
+
+```{r}
+coef(model_1)[c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_rlog:post_2022 + post_2022:spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+### Change post-pre
+
+```{r}
+coef(model_1)[c("spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+## Slope D5
+
+### 2004-2021
+
+```{r}
+coef(model_1)[c("spy_rlog", "spy_q10", "spy_q5")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5",
+  vcov = NeweyWest87
+)
+```
+
+### 2022-2025
+
+```{r}
+coef(model_1)[c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5 + spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
+  vcov = NeweyWest87
+)
+```
+
+### Change post-pre
+
+```{r}
+coef(model_1)[c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
+linearHypothesis(model_1,
+  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
+  vcov = NeweyWest87
+)
+```
+
+# Regression analysis: Treasuries as a hedge
+
+```{r}
+model_2 <- dynlm(
+  ief_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
+```
+
+```{r}
+plot(ief_rlog)
+lines(fitted.values(model_2), col = "red")
+```
+
+```{r}
+plot(resid(model_2))
+```
+
+```{r}
+model_2r <- dynlm(
+  ief_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+```{r}
+modelsummary(
+  list(model_2, model_2r),
+  statistic = c("({std.error})", "[{p.value}]"),
+  vcov = NeweyWest87,
+  stars = TRUE,
+  output = "markdown",
+  notes = "Standard errors between parentheses, p values between brackets"
+)
+```
+
+```{r}
+Box.test(resid(model_2))
+```
+
+## Slope D10
+
+### 2004-2021
+
+```{r}
+coef(model_2)[c("spy_rlog", "spy_q10")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog + spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+### 2022-2025
+
+```{r}
+coef(model_2)[c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_rlog:post_2022 + post_2022:spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+### Change post-pre
+
+```{r}
+coef(model_2)[c("spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10",
+  vcov = NeweyWest87
+)
+```
+
+## Slope D5
+
+### 2004-2021
+
+```{r}
+coef(model_2)[c("spy_rlog", "spy_q10", "spy_q5")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5",
+  vcov = NeweyWest87
+)
+```
+
+### 2022-2025
+
+```{r}
+coef(model_2)[c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5 + spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
+  vcov = NeweyWest87
+)
+```
+
+### Change post-pre
+
+```{r}
+coef(model_2)[c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
+linearHypothesis(model_2,
+  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
+  vcov = NeweyWest87
+)
+```
