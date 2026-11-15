@@ -1,6 +1,5 @@
 ---
 title: "Checks"
-output: pdf_document
 date: "`r Sys.Date()`"
 output:
   pdf_document:
@@ -9,17 +8,13 @@ output:
     toc_depth: 3
 ---
 
+\newpage
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
-# Data and libraries
-
-We use daily closing prices for three assets:
-
-- **SPY**: S&P 500 ETF (equity exposure)
-- **GLD**: Gold ETF (commodity/inflation hedge)
-- **IEF**: 7-10 Year Treasury ETF (fixed income hedge)
+# Libraries
 
 ```{r include=FALSE}
 library(readr)
@@ -29,16 +24,28 @@ library(dynlm)
 library(lmtest)
 library(car)
 library(modelsummary)
+library(strucchange)
+library(foreach)
+library(doParallel)
+```
+
+Importing Newey-West (1987) covariance matrix estimator with automatic lag selection as in Newey-West (1994):
+
+```{r}
 source(file = "../R/NeweyWest8794.R")
 ```
 
+# Data
+
 ```{r include=FALSE}
+# load data
 spy_1d <- read_csv("../data/spy_1d.csv")
 gld_1d <- read_csv("../data/gld_1d.csv")
 ief_1d <- read_csv("../data/ief_1d.csv")
 ```
 
 ```{r}
+# convert to zoo object
 spy <- zoo(spy_1d$`Adj Close`, spy_1d$Date)
 gld <- zoo(gld_1d$`Adj Close`, gld_1d$Date)
 ief <- zoo(ief_1d$`Adj Close`, ief_1d$Date)
@@ -46,6 +53,7 @@ prices <- merge(spy, gld, ief)
 ```
 
 ```{r}
+# calculate returns
 spy_rlog <- log(spy / lag(spy, -1))
 gld_rlog <- log(gld / lag(gld, -1))
 ief_rlog <- log(ief / lag(ief, -1))
@@ -53,10 +61,12 @@ returns <- merge(spy_rlog, gld_rlog, ief_rlog)
 ```
 
 ```{r}
+# create the post-2022 variable
 post_2022 <- zoo(ifelse(index(returns) >= as.Date("2022-01-01"), 1, 0), index(returns))
 ```
 
 ```{r}
+# calculate 10%, 5%, 1% quantiles
 spy_quantiles <- quantile(spy_rlog, c(0.1, 0.05, 0.01), na.rm = TRUE)
 D10 <- zoo(ifelse(spy_rlog <= spy_quantiles[[1]], 1, 0), index(spy_rlog))
 D5 <- zoo(ifelse(spy_rlog <= spy_quantiles[[2]], 1, 0), index(spy_rlog))
@@ -69,7 +79,7 @@ spy_q5 <- D5 * spy_rlog
 spy_q1 <- D1 * spy_rlog
 ```
 
-# Counting days
+# Observations counts
 
 Trading days between 1 Jan. 2022 and 31 Dec. 2025:
 
@@ -92,13 +102,7 @@ sum(post_2022 * D1)
 # Structural change tests
 
 ```{r}
-library(strucchange)
-library(foreach)
-library(doParallel)
-```
-
-```{r}
-# preparing for tests
+# convert to vectors (strucchange does not like zoo objects)
 ief_rlog <- as.vector(ief_rlog)
 spy_rlog <- as.vector(spy_rlog)
 spy_q10 <- as.vector(spy_q10)
@@ -106,7 +110,47 @@ spy_q5 <- as.vector(spy_q5)
 idx <- index(returns)
 ```
 
+## Chow test
+
+Perform the Chow (1960) structural change test for 2021, 2022, 2023:
+
 ```{r}
+target_dates <- c("2021-01-01", "2022-01-01", "2023-01-01")
+results <- foreach(td = target_dates) %do% {
+  target_date <- as.Date(td)
+  break_idx <- which(idx >= target_date)[1]
+  sctest(ief_rlog ~ spy_rlog + spy_q10 + spy_q5, type = "Chow", point = break_idx)
+}
+names(results) <- target_dates
+results
+```
+
+## Quandt Likelihood Ratio test
+
+Perform the Quandt Likelihood Ratio (QLR) / Andrews (1993) sup F test:
+
+```{r}
+fs <- Fstats(ief_rlog ~ spy_rlog + spy_q10 + spy_q5)
+```
+
+```{r}
+idx[breakpoints(fs)$breakpoint]
+```
+
+```{r}
+sctest(fs)
+```
+
+```{r}
+plot(fs)
+lines(breakpoints(fs))
+```
+
+## Bai & Perron test
+
+Perform the Bai & Perron (2003) test for simultaneous estimation of multiple breakpoints:
+
+```{r warning=FALSE}
 cl <- makeCluster(parallel::detectCores() - 1)
 registerDoParallel(cl)
 bp <- breakpoints(ief_rlog ~ spy_rlog + spy_q10 + spy_q5, hpc = "foreach")
@@ -121,39 +165,3 @@ idx[bp$breakpoints]
 ```{r}
 plot(bp)
 ```
-
-# Ftest
-
-```{r}
-fs <- Fstats(ief_rlog ~ spy_rlog + spy_q10 + spy_q5)
-```
-
-
-```{r}
-plot(fs)
-lines(breakpoints(fs))
-```
-
-```{r}
-idx[breakpoints(fs)$breakpoint]
-```
-
-
-```{r}
-sctest(fs)
-```
-
-
-# Testing 2022
-
-```{r}
-target_date <- as.Date("2024-01-01")
-break_idx <- which(idx >= target_date)[1]
-
-sctest(
-  ief_rlog ~ spy_rlog + spy_q10 + spy_q5,
-  type = "Chow",
-  point = break_idx
-)
-```
-
