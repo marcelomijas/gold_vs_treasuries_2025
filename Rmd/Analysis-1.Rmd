@@ -29,9 +29,9 @@ source(file = "../R/NeweyWest87.R")
 ```
 
 ```{r include=FALSE}
-spy_1d <- read_csv("../data/spy_1d.csv")
-gld_1d <- read_csv("../data/gld_1d.csv")
-ief_1d <- read_csv("../data/ief_1d.csv")
+spy_1d <- read_csv("../data/data1/spy_1d.csv")
+gld_1d <- read_csv("../data/data1/gld_1d.csv")
+ief_1d <- read_csv("../data/data1/ief_1d.csv")
 ```
 
 ```{r}
@@ -75,7 +75,7 @@ quantile(spy_rlog[coredata(post_2022) == 0],
   c(0.1, 0.05, 0.01),
   na.rm = TRUE
 ) * 100
-# quantiles 2004-2022
+# quantiles 2022-2025
 quantile(spy_rlog[coredata(post_2022) == 1],
   c(0.1, 0.05, 0.01),
   na.rm = TRUE

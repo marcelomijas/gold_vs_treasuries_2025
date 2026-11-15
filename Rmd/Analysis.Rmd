@@ -75,7 +75,7 @@ quantile(spy_rlog[coredata(post_2022) == 0],
   c(0.1, 0.05, 0.01),
   na.rm = TRUE
 ) * 100
-# quantiles 2004-2022
+# quantiles 2022-2025
 quantile(spy_rlog[coredata(post_2022) == 1],
   c(0.1, 0.05, 0.01),
   na.rm = TRUE
