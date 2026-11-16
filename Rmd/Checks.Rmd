@@ -79,38 +79,72 @@ spy_q5 <- D5 * spy_rlog
 spy_q1 <- D1 * spy_rlog
 ```
 
-# Observations counts
+# Observation counts
 
-Trading days between 1 Jan. 2022 and 31 Dec. 2025:
+Full sample:
+
+```{r}
+length(spy_rlog) # total
+sum(D10) # 10%
+sum(D5) # 5%
+sum(D1) # 1%
+```
+
+Pre-2022:
+
+```{r}
+pre_2022 <- abs(post_2022 - 1)
+sum(pre_2022) # total
+sum(pre_2022 * D10) # 10%
+sum(pre_2022 * D5) # 5%
+sum(pre_2022 * D1) # 1%
+```
+
+Post-2022:
 
 ```{r echo=TRUE}
-sum(post_2022)
+sum(post_2022) # total
+sum(post_2022 * D10) # 10%
+sum(post_2022 * D5) # 5%
+sum(post_2022 * D1) # 1%
 ```
 
-5% of trading days between 1 Jan. 2022 and 31 Dec. 2025:
+# Linear hypotheses
 
 ```{r}
-sum(post_2022 * D5)
+model_2 <- dynlm(
+  ief_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
 ```
 
-1% of trading days between 1 Jan. 2022 and 31 Dec. 2025:
+Test whether the post-2022 5% tail shift differs from the ordinary-day shift:
 
 ```{r}
-sum(post_2022 * D1)
+linearHypothesis(model_2,
+  hypothesis.matrix = "post_2022:spy_q10 + post_2022:spy_q5 = 0",
+  vcov = NeweyWest8794
+)
 ```
 
 # Structural change tests
 
 ```{r}
 # convert to vectors (strucchange does not like zoo objects)
-ief_rlog <- as.vector(ief_rlog)
 spy_rlog <- as.vector(spy_rlog)
+gld_rlog <- as.vector(gld_rlog)
+ief_rlog <- as.vector(ief_rlog)
 spy_q10 <- as.vector(spy_q10)
 spy_q5 <- as.vector(spy_q5)
 idx <- index(returns)
+diff_rlog <- gld_rlog - ief_rlog
 ```
 
-## Chow test
+## For GLD
+
+### Chow test
 
 Perform the Chow (1960) structural change test for 2021, 2022, 2023:
 
@@ -118,14 +152,70 @@ Perform the Chow (1960) structural change test for 2021, 2022, 2023:
 target_dates <- c("2021-01-01", "2022-01-01", "2023-01-01")
 results <- foreach(td = target_dates) %do% {
   target_date <- as.Date(td)
-  break_idx <- which(idx >= target_date)[1]
-  sctest(ief_rlog ~ spy_rlog + spy_q10 + spy_q5, type = "Chow", point = break_idx)
+  break_idx <- which(idx >= target_date)[1] # closest available date
+  cat("---\nDate:", as.character(idx[break_idx]))
+  print(sctest(gld_rlog ~ spy_rlog + spy_q10 + spy_q5, type = "Chow", point = break_idx))
 }
-names(results) <- target_dates
-results
 ```
 
-## Quandt Likelihood Ratio test
+### Quandt Likelihood Ratio test
+
+Perform the Quandt Likelihood Ratio (QLR) / Andrews (1993) sup F test:
+
+```{r}
+fs <- Fstats(gld_rlog ~ spy_rlog + spy_q10 + spy_q5)
+```
+
+```{r}
+idx[breakpoints(fs)$breakpoint]
+```
+
+```{r}
+sctest(fs)
+```
+
+```{r}
+plot(fs)
+lines(breakpoints(fs))
+```
+
+### Bai & Perron test
+
+Perform the Bai & Perron (2003) test for simultaneous estimation of multiple breakpoints:
+
+```{r warning=FALSE}
+cl <- makeCluster(parallel::detectCores() - 1)
+registerDoParallel(cl)
+bp <- breakpoints(gld_rlog ~ spy_rlog + spy_q10 + spy_q5, hpc = "foreach")
+stopCluster(cl)
+registerDoSEQ()
+```
+
+```{r}
+idx[bp$breakpoints]
+```
+
+```{r}
+plot(bp)
+```
+
+## For IEF
+
+### Chow test
+
+Perform the Chow (1960) structural change test for 2021, 2022, 2023:
+
+```{r}
+target_dates <- c("2021-01-01", "2022-01-01", "2023-01-01")
+results <- foreach(td = target_dates) %do% {
+  target_date <- as.Date(td)
+  break_idx <- which(idx >= target_date)[1] # closest available date
+  cat("---\nDate:", as.character(idx[break_idx]))
+  print(sctest(ief_rlog ~ spy_rlog + spy_q10 + spy_q5, type = "Chow", point = break_idx))
+}
+```
+
+### Quandt Likelihood Ratio test
 
 Perform the Quandt Likelihood Ratio (QLR) / Andrews (1993) sup F test:
 
@@ -146,7 +236,7 @@ plot(fs)
 lines(breakpoints(fs))
 ```
 
-## Bai & Perron test
+### Bai & Perron test
 
 Perform the Bai & Perron (2003) test for simultaneous estimation of multiple breakpoints:
 
@@ -154,6 +244,63 @@ Perform the Bai & Perron (2003) test for simultaneous estimation of multiple bre
 cl <- makeCluster(parallel::detectCores() - 1)
 registerDoParallel(cl)
 bp <- breakpoints(ief_rlog ~ spy_rlog + spy_q10 + spy_q5, hpc = "foreach")
+stopCluster(cl)
+registerDoSEQ()
+```
+
+```{r}
+idx[bp$breakpoints]
+```
+
+```{r}
+plot(bp)
+```
+
+## For (GLD - IEF)
+
+### Chow test
+
+Perform the Chow (1960) structural change test for 2021, 2022, 2023:
+
+```{r}
+target_dates <- c("2021-01-01", "2022-01-01", "2023-01-01")
+results <- foreach(td = target_dates) %do% {
+  target_date <- as.Date(td)
+  break_idx <- which(idx >= target_date)[1] # closest available date
+  cat("---\nDate:", as.character(idx[break_idx]))
+  print(sctest(diff_rlog ~ spy_rlog + spy_q10 + spy_q5, type = "Chow", point = break_idx))
+}
+```
+
+### Quandt Likelihood Ratio test
+
+Perform the Quandt Likelihood Ratio (QLR) / Andrews (1993) sup F test:
+
+```{r}
+fs <- Fstats(diff_rlog ~ spy_rlog + spy_q10 + spy_q5)
+```
+
+```{r}
+idx[breakpoints(fs)$breakpoint]
+```
+
+```{r}
+sctest(fs)
+```
+
+```{r}
+plot(fs)
+lines(breakpoints(fs))
+```
+
+### Bai & Perron test
+
+Perform the Bai & Perron (2003) test for simultaneous estimation of multiple breakpoints:
+
+```{r warning=FALSE}
+cl <- makeCluster(parallel::detectCores() - 1)
+registerDoParallel(cl)
+bp <- breakpoints(diff_rlog ~ spy_rlog + spy_q10 + spy_q5, hpc = "foreach")
 stopCluster(cl)
 registerDoSEQ()
 ```
