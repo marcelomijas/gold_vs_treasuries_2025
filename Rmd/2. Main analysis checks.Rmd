@@ -1,6 +1,5 @@
 ---
-title: "Checks"
-date: "`r Sys.Date()`"
+title: "Main analysis checks"
 output:
   pdf_document:
     number_sections: true
@@ -34,6 +33,8 @@ Importing Newey-West (1987) covariance matrix estimator with automatic lag selec
 ```{r}
 source(file = "../R/NeweyWest8794.R")
 ```
+
+\newpage
 
 # Data
 
@@ -79,6 +80,8 @@ spy_q5 <- D5 * spy_rlog
 spy_q1 <- D1 * spy_rlog
 ```
 
+\newpage
+
 # Observation counts
 
 Full sample:
@@ -109,6 +112,24 @@ sum(post_2022 * D5) # 5%
 sum(post_2022 * D1) # 1%
 ```
 
+## Distribution of SPY lower-tail event days by calendar year (2004–2025)
+
+```{r}
+years <- format(as.Date(index(D10)), "%Y")
+dist_table <- data.frame(
+  Year = unique(years),
+  Trading_Days = as.vector(table(years)),
+  Tail_10 = as.vector(tapply(coredata(D10), years, sum, na.rm = TRUE)),
+  Tail_5 = as.vector(tapply(coredata(D5), years, sum, na.rm = TRUE)),
+  Tail_1 = as.vector(tapply(coredata(D1), years, sum, na.rm = TRUE))
+)
+totals <- c("Total (2004–2025)", colSums(dist_table[, -1]))
+dist_table_final <- rbind(dist_table, totals)
+dist_table_final
+```
+
+\newpage
+
 # Linear hypotheses
 
 ```{r}
@@ -120,7 +141,13 @@ model_2 <- dynlm(
 )
 ```
 
-Test whether the post-2022 5% tail shift differs from the ordinary-day shift:
+The shift on ordinary days (+0.199) is actually LARGER than the shift in the bottom 5% tail (+0.1531). This means the post-2022 deterioration in Treasury performance is not an isolated breakdown in extreme tails, but rather part of a broad, systemic shift in stock–bond correlation across all market days (driven by inflation and Fed rate hikes). 
+
+To test whether the post-2022 shift in the bottom 5% tail (+0.1531) is statistically different from the shift on ordinary days (+0.199), we test whether the incremental tail terms sum to zero:
+
+```{r}
+coef(model_2)[c("post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
+```
 
 ```{r}
 linearHypothesis(model_2,
@@ -128,6 +155,10 @@ linearHypothesis(model_2,
   vcov = NeweyWest8794
 )
 ```
+
+Cannot reject the null hypothesis that the post-2022 shift in extreme tails is identical to the shift on ordinary days.
+
+\newpage
 
 # Structural change tests
 

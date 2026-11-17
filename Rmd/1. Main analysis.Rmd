@@ -1,6 +1,6 @@
 ---
 title: "Gold versus Intermediate-Term U.S. Treasuries as Save Havens"
-date: "`r Sys.Date()`"
+subtitle: "Main analysis"
 output:
   pdf_document:
     number_sections: true
