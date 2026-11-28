@@ -32,12 +32,21 @@ Importing Newey-West (1987) covariance matrix estimator with automatic lag selec
 source(file = "../R/NeweyWest8794.R")
 ```
 
-Define a clean `linearHypothesis` function to print results:
+Define function to print linear hypothesis results:
 
 ```{r}
-clean_lh <- function(lh) {
-  cat(attr(lh, "heading")[2])
-  cat("\nPr(>F)", lh[["Pr(>F)"]][2])
+lh <- function(model, coefs_lst) {
+  value <- coef(model)[coefs_lst] |> sum()
+  hyp_str <- paste(coefs_lst, collapse = " + ")
+  cat(hyp_str, "\n")
+  pval <- linearHypothesis(model,
+    hypothesis.matrix = hyp_str,
+    vcov = NeweyWest8794
+  )$`Pr(>F)`[2]
+  print(data.frame(
+    value = value,
+    pval = pval
+  ))
 }
 ```
 
@@ -237,66 +246,89 @@ modelsummary(
 
 ### D10 slope
 
-2004-2021:
-
 ```{r}
-coef(model_1)[c("spy_rlog", "spy_q10")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog + spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_1, c("spy_rlog", "spy_q10"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_1)[c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2022-2025
+lh(model_1, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
-Regime change:
-
 ```{r}
-coef(model_1)[c("spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 regime change
+lh(model_1, c("spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
 ### D5 slope
 
-2004-2021:
-
 ```{r}
-coef(model_1)[c("spy_rlog", "spy_q10", "spy_q5")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2004-2021
+lh(model_1, c("spy_rlog", "spy_q10", "spy_q5"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_1)[c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5 + spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2022-2025
+lh(model_1, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
 ```
 
-Regime change:
+```{r}
+# D5 regime change
+lh(model_1, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
 
 ```{r}
-coef(model_1)[c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_1,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_1r, c("spy_rlog", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_1r, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_1r, c("spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_1r, c("spy_rlog", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_1r, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_1r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_1r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_1r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_1r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
 ```
 
 \newpage
@@ -356,70 +388,93 @@ modelsummary(
 )
 ```
 
-## Quatiles slopes
+## Quantiles slopes
 
 ### D10 slope
 
-2004-2021:
-
 ```{r}
-coef(model_2)[c("spy_rlog", "spy_q10")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog + spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_2, c("spy_rlog", "spy_q10"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_2)[c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2022-2025
+lh(model_2, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
-Regime change:
-
 ```{r}
-coef(model_2)[c("spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 regime change
+lh(model_2, c("spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
 ### D5 slope
 
-2004-2021:
-
 ```{r}
-coef(model_2)[c("spy_rlog", "spy_q10", "spy_q5")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2004-2021
+lh(model_2, c("spy_rlog", "spy_q10", "spy_q5"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_2)[c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5 + spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2022-2025
+lh(model_2, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
 ```
 
-Regime change:
+```{r}
+# D5 regime change
+lh(model_2, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
 
 ```{r}
-coef(model_2)[c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_2,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_2r, c("spy_rlog", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_2r, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_2r, c("spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_2r, c("spy_rlog", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_2r, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_2r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_2r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_2r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_2r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
 ```
 
 \newpage
@@ -441,9 +496,23 @@ model_3 <- dynlm(
 )
 ```
 
+1% robustness model:
+
+```{r}
+model_3r <- dynlm(
+  diff_rlog ~ spy_rlog * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+Model comparison:
+
 ```{r}
 modelsummary(
-  model_3,
+  list(model_3, model_3r),
   statistic = c("({std.error})", "[{p.value}]"),
   vcov = NeweyWest8794,
   stars = TRUE,
@@ -452,68 +521,91 @@ modelsummary(
 )
 ```
 
-## Quatiles slopes
+## Quantiles slopes
 
 ### D10 slope
 
-2004-2021:
-
 ```{r}
-coef(model_3)[c("spy_rlog", "spy_q10")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog + spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_3, c("spy_rlog", "spy_q10"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_3)[c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2022-2025
+lh(model_3, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
-Regime change:
-
 ```{r}
-coef(model_3)[c("spy_rlog:post_2022", "post_2022:spy_q10")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 regime change
+lh(model_3, c("spy_rlog:post_2022", "post_2022:spy_q10"))
 ```
 
 ### D5 slope
 
-2004-2021:
-
 ```{r}
-coef(model_3)[c("spy_rlog", "spy_q10", "spy_q5")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2004-2021
+lh(model_3, c("spy_rlog", "spy_q10", "spy_q5"))
 ```
 
-2022-2025:
-
 ```{r}
-coef(model_3)[c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog + spy_q10 + spy_q5 + spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D5 2022-2025
+lh(model_3, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
 ```
 
-Regime change:
+```{r}
+# D5 regime change
+lh(model_3, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
 
 ```{r}
-coef(model_3)[c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5")] |> sum()
-linearHypothesis(model_3,
-  hypothesis.matrix = "spy_rlog:post_2022 + post_2022:spy_q10 + post_2022:spy_q5",
-  vcov = NeweyWest8794
-) |> clean_lh()
+# D10 2004-2021
+lh(model_3r, c("spy_rlog", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_3r, c("spy_rlog", "spy_q10", "spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_3r, c("spy_rlog:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_3r, c("spy_rlog", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_3r, c("spy_rlog", "spy_q10", "spy_q5", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_3r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_3r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_3r, c("spy_rlog", "spy_q10", "spy_q5", "spy_q1", "spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_3r, c("spy_rlog:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
 ```
