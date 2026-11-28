@@ -1,0 +1,614 @@
+---
+title: "Analysis excluding April 2025"
+output:
+  pdf_document:
+    number_sections: true
+    toc: true
+    toc_depth: 3
+---
+
+\newpage
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Libraries
+
+```{r echo=TRUE, message=FALSE}
+library(readr)
+library(zoo)
+library(sandwich)
+library(dynlm)
+library(lmtest)
+library(car)
+library(modelsummary)
+```
+
+Importing Newey-West (1987) covariance matrix estimator with automatic lag selection as in Newey-West (1994):
+
+```{r}
+source(file = "../R/NeweyWest8794.R")
+```
+
+Define function to print linear hypothesis results:
+
+```{r}
+lh <- function(model, coefs_lst) {
+  value <- coef(model)[coefs_lst] |> sum()
+  hyp_str <- paste(coefs_lst, collapse = " + ")
+  cat(hyp_str, "\n")
+  pval <- linearHypothesis(model,
+    hypothesis.matrix = hyp_str,
+    vcov = NeweyWest8794
+  )$`Pr(>F)`[2]
+  print(data.frame(
+    value = value,
+    pval = pval
+  ))
+}
+```
+
+\newpage
+
+# Data
+
+We use daily closing prices for three assets:
+
+- **SPY**: S&P 500 ETF (equity exposure)
+- **GLD**: Gold ETF (commodity/inflation hedge)
+- **IEF**: 7-10 Year Treasury ETF (fixed income hedge)
+
+Loading data:
+
+```{r message=FALSE}
+spy_1d <- read_csv("../data/spy_1d.csv")
+gld_1d <- read_csv("../data/gld_1d.csv")
+ief_1d <- read_csv("../data/ief_1d.csv")
+```
+
+Selecting Adj. Close and converting to `zoo` object:
+
+```{r}
+spy <- zoo(spy_1d$`Adj Close`, spy_1d$Date)
+gld <- zoo(gld_1d$`Adj Close`, gld_1d$Date)
+ief <- zoo(ief_1d$`Adj Close`, ief_1d$Date)
+prices <- merge(spy, gld, ief)
+```
+
+Calculating daily returns:
+
+```{r}
+spy_rlog <- log(spy / lag(spy, -1))
+gld_rlog <- log(gld / lag(gld, -1))
+ief_rlog <- log(ief / lag(ief, -1))
+returns <- merge(spy_rlog, gld_rlog, ief_rlog)
+```
+
+Filtering out April 2025 observations:
+
+```{r}
+returns1 <- returns[!(index(returns) >= as.Date("2025-04-01") &
+  index(returns) <= as.Date("2025-04-30")), ]
+spy_rlog1 <- returns1$spy_rlog
+gld_rlog1 <- returns1$gld_rlog
+ief_rlog1 <- returns1$ief_rlog
+```
+
+Plot of daily returns:
+
+```{r}
+plot(returns1)
+```
+
+Defining the regime change binary variable:
+
+```{r}
+post_2022 <- zoo(ifelse(index(returns1) >= as.Date("2022-01-01"), 1, 0), index(returns1))
+```
+
+\newpage
+
+# Descriptive Statistics
+
+Summary statistics:
+
+```{r}
+summary(returns1 * 100)
+```
+
+Standard errors:
+
+```{r}
+var(returns1 * 100) |>
+  diag() |>
+  sqrt()
+```
+
+Correlation matrix:
+
+```{r}
+cor(returns1)
+```
+
+## Quantiles
+
+Full-sample quantiles:
+
+```{r}
+quantile(spy_rlog1, c(0.1, 0.05, 0.01)) * 100
+```
+
+2004-2021 quantiles:
+
+```{r}
+quantile(spy_rlog1[coredata(post_2022) == 0],
+  c(0.1, 0.05, 0.01),
+  na.rm = TRUE
+) * 100
+```
+
+2022-2025 quantiles:
+
+```{r}
+quantile(spy_rlog1[coredata(post_2022) == 1],
+  c(0.1, 0.05, 0.01),
+  na.rm = TRUE
+) * 100
+```
+
+Creating quantiles as binary variables:
+
+```{r}
+spy_quantiles <- quantile(spy_rlog1, c(0.1, 0.05, 0.01), na.rm = TRUE)
+D10 <- zoo(ifelse(spy_rlog1 <= spy_quantiles[[1]], 1, 0), index(spy_rlog1))
+D5 <- zoo(ifelse(spy_rlog1 <= spy_quantiles[[2]], 1, 0), index(spy_rlog1))
+D1 <- zoo(ifelse(spy_rlog1 <= spy_quantiles[[3]], 1, 0), index(spy_rlog1))
+```
+
+Worst 10 SPY days:
+
+```{r}
+worst_spy <- data.frame(
+  date = as.Date(index(spy_rlog1)),
+  spy_rlog1 = as.numeric(coredata(spy_rlog1)),
+  gld_rlog1 = as.numeric(coredata(gld_rlog1)),
+  ief_rlog1 = as.numeric(coredata(ief_rlog1))
+)
+worst_spy <- na.omit(worst_spy)
+worst_spy <- worst_spy[order(worst_spy$spy_rlog1), ]
+head(worst_spy, 10)
+```
+
+Crearting SPY quantiles variables:
+
+```{r}
+spy_q10 <- D10 * spy_rlog1
+spy_q5 <- D5 * spy_rlog1
+spy_q1 <- D1 * spy_rlog1
+```
+
+\newpage
+
+# Regression analysis: Gold as a hedge
+
+```{r}
+model_1 <- dynlm(
+  gld_rlog1 ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
+```
+
+Plot of observed and fitted values (red):
+
+```{r fig.height=3}
+plot(gld_rlog1)
+lines(fitted.values(model_1), col = "red")
+```
+
+Plot of model residuals:
+
+```{r fig.height=3}
+plot(resid(model_1))
+```
+
+Auto-correlation test:
+
+```{r}
+Box.test(resid(model_1))
+```
+
+1% robustness model:
+
+```{r}
+model_1r <- dynlm(
+  gld_rlog1 ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+Model comparison:
+
+```{r}
+modelsummary(
+  list(model_1, model_1r),
+  statistic = c("({std.error})", "[{p.value}]"),
+  vcov = NeweyWest8794,
+  stars = TRUE,
+  output = "markdown",
+  notes = "Standard errors between parentheses, p-values between brackets"
+)
+```
+
+## Quantiles slopes
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_1, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_1, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_1, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_1, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_1, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_1, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_1r, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_1r, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_1r, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_1r, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_1r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_1r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_1r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_1r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_1r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+\newpage
+
+# Regression analysis: Treasuries as a hedge
+
+```{r}
+model_2 <- dynlm(
+  ief_rlog1 ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
+```
+
+Plot of observed and fitted values (red):
+
+```{r fig.height=3}
+plot(ief_rlog1)
+lines(fitted.values(model_2), col = "red")
+```
+
+Plot of model residuals:
+
+```{r fig.height=3}
+plot(resid(model_2))
+```
+
+Auto-correlation test:
+
+```{r}
+Box.test(resid(model_2))
+```
+
+1% robustness model:
+
+```{r}
+model_2r <- dynlm(
+  ief_rlog1 ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+Model comparison:
+
+```{r}
+modelsummary(
+  list(model_2, model_2r),
+  statistic = c("({std.error})", "[{p.value}]"),
+  vcov = NeweyWest8794,
+  stars = TRUE,
+  output = "markdown",
+  notes = "Standard errors between parentheses, p-values between brackets"
+)
+```
+
+## Quantiles slopes
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_2, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_2, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_2, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_2, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_2, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_2, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_2r, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_2r, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_2r, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_2r, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_2r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_2r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_2r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_2r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_2r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+\newpage
+
+# Differential safe-haven test (GLD - IEF)
+
+Compute differential log returns (GLD return minus IEF return):
+
+```{r}
+diff_rlog <- gld_rlog1 - ief_rlog1
+```
+
+```{r}
+model_3 <- dynlm(
+  diff_rlog ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    post_2022
+)
+```
+
+1% robustness model:
+
+```{r}
+model_3r <- dynlm(
+  diff_rlog ~ spy_rlog1 * post_2022 +
+    spy_q10 * post_2022 +
+    spy_q5 * post_2022 +
+    spy_q1 * post_2022 +
+    post_2022
+)
+```
+
+Model comparison:
+
+```{r}
+modelsummary(
+  list(model_3, model_3r),
+  statistic = c("({std.error})", "[{p.value}]"),
+  vcov = NeweyWest8794,
+  stars = TRUE,
+  output = "markdown",
+  notes = "Standard errors between parentheses, p-values between brackets"
+)
+```
+
+## Quantiles slopes
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_3, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_3, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_3, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_3, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_3, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_3, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+## Quantiles slopes (robust model)
+
+### D10 slope
+
+```{r}
+# D10 2004-2021
+lh(model_3r, c("spy_rlog1", "spy_q10"))
+```
+
+```{r}
+# D10 2022-2025
+lh(model_3r, c("spy_rlog1", "spy_q10", "spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+```{r}
+# D10 regime change
+lh(model_3r, c("spy_rlog1:post_2022", "post_2022:spy_q10"))
+```
+
+### D5 slope
+
+```{r}
+# D5 2004-2021
+lh(model_3r, c("spy_rlog1", "spy_q10", "spy_q5"))
+```
+
+```{r}
+# D5 2022-2025
+lh(model_3r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+```{r}
+# D5 regime change
+lh(model_3r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5"))
+```
+
+### D1 slope
+
+```{r}
+# D1 2004-2021
+lh(model_3r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1"))
+```
+
+```{r}
+# D1 2022-2025
+lh(model_3r, c("spy_rlog1", "spy_q10", "spy_q5", "spy_q1", "spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
+
+```{r}
+# D1 regime change
+lh(model_3r, c("spy_rlog1:post_2022", "post_2022:spy_q10", "post_2022:spy_q5", "post_2022:spy_q1"))
+```
