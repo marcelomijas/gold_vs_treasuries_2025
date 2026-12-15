@@ -2,7 +2,7 @@
 
 Reproducible analysis of the ability of gold and intermediate-term U.S. Treasury bonds to act as safe-haven assets during U.S. equity market downturns.
 
-**Associated article:** [Gold versus Intermediate-Term U.S. Treasuries as Safe-Haven Assets: Tail-Risk Evidence from the Post-2022 Inflationary and Geopolitical Regime]
+**Associated article:** Gold versus Intermediate-Term U.S. Treasuries as Safe-Haven Assets: Tail-Risk Evidence from the Post-2022 Inflationary and Geopolitical Regime
 
 Journal: International Journal of Financial Studies
 
